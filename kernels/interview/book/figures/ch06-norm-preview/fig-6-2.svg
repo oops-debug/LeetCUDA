@@ -1,0 +1,21 @@
+<svg viewBox="0 0 760 210" width="760" height="210" xmlns="http://www.w3.org/2000/svg">
+  <text x="10" y="25" font-size="13" font-weight="bold" fill="#0f172a">分母的能量分解：总能量 = 交流波动 σ² + 直流偏置 μ²</text>
+  <g transform="translate(10, 45)">
+    <text x="0" y="24" font-size="12" fill="#334155">输入 x：</text>
+    <rect x="60" y="5" width="340" height="32" fill="#3b82f6" stroke="#2563eb" />
+    <text x="230" y="26" font-size="12" font-weight="bold" text-anchor="middle" fill="#ffffff">交流波动分量 σ²（中心化后）</text>
+    <rect x="400" y="5" width="220" height="32" fill="#f97316" stroke="#ea580c" />
+    <text x="510" y="26" font-size="12" font-weight="bold" text-anchor="middle" fill="#ffffff">直流偏置 μ²</text>
+    <line x1="60" y1="45" x2="400" y2="45" stroke="#10b981" stroke-width="2" />
+    <text x="230" y="60" font-size="11" font-weight="bold" text-anchor="middle" fill="#047857">LayerNorm 分母 √(σ²+ε)：只除交流波动</text>
+    <line x1="60" y1="75" x2="620" y2="75" stroke="#8b5cf6" stroke-width="2" />
+    <text x="340" y="90" font-size="11" font-weight="bold" text-anchor="middle" fill="#6d28d9">RMSNorm 分母 √(σ²+μ²+ε)：交流波动 ＋ 直流偏置 全除</text>
+  </g>
+  <g transform="translate(10, 150)">
+    <text x="0" y="20" font-size="12" fill="#334155">平移 x+c：</text>
+    <rect x="60" y="5" width="340" height="24" fill="#3b82f6" stroke="#2563eb" />
+    <text x="230" y="22" font-size="11" text-anchor="middle" fill="#ffffff">σ² 恒定不变（LayerNorm 保持平移不变）</text>
+    <rect x="400" y="5" width="300" height="24" fill="#fb923c" stroke="#ea580c" />
+    <text x="550" y="22" font-size="11" text-anchor="middle" fill="#ffffff">直流变为 (μ+c)²（RMSNorm 分母被改变）</text>
+  </g>
+</svg>
