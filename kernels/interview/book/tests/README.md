@@ -22,6 +22,10 @@ cd kernels/interview/book/tests
 ./build_tests.sh --ch ch41 --arch sm_90a --no-run  # BF16 CollectiveBuilder 同理
 ```
 
+## 实验记录
+
+- [第 7 章：RoPE、矩阵转置与 Bank Conflict](ch07-experiment.md) — A100 正确性、性能实测与 bank 冲突模拟。
+
 ## 进度
 
 随 RFC-C/D/E/F 各章任务逐个落地；执行卡片中的「测试 ← notes-v2.cu 抽取源」行号见 `book/skills/write-leetcuda-book/RFC.md`。

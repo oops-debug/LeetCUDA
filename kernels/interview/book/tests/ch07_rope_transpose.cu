@@ -141,6 +141,12 @@ static int run_bench() {
     float *d_x, *d_y;
     BOOK_CUDA_CHECK(cudaMalloc(&d_x, bytes));
     BOOK_CUDA_CHECK(cudaMalloc(&d_y, bytes));
+    // Use the same initialized input for both kernels; keep the copy out of timing.
+    {
+      std::vector<float> h_x(bytes / sizeof(float));
+      book_fill_rand(h_x.data(), int(h_x.size()));
+      BOOK_CUDA_CHECK(cudaMemcpy(d_x, h_x.data(), bytes, cudaMemcpyHostToDevice));
+    }
     dim3 block(16, 16);
     dim3 g_naive((M + 15) / 16, (M + 15) / 16);
     dim3 g_pad((M + 15) / 16, (M + 63) / 64);
