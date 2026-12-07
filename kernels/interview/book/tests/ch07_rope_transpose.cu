@@ -161,8 +161,104 @@ static int run_bench() {
   return 0;
 }
 
+// Full tiles only. Keep the PAD variants identical except for the shared stride.
+// Rows=4, Pad=1 mirrors base.cuh on aligned shapes; Rows=2 uses a float2 store.
+template <int Rows, int Pad>
+__global__ void transpose_bank_variant(const float* x, float* y, int m) {
+  __shared__ float tile[16 * Rows][16 + Pad];
+  const int tx = threadIdx.x, ty = threadIdx.y;
+  const int col = blockIdx.x * 16 + tx;
+  const int row = (blockIdx.y * 16 + ty) * Rows;
+#pragma unroll
+  for (int i = 0; i < Rows; ++i) tile[ty * Rows + i][tx] = x[(row + i) * m + col];
+  __syncthreads();
+  float* out = y + (blockIdx.x * 16 + ty) * m + (blockIdx.y * 16 + tx) * Rows;
+  if constexpr (Rows == 4) {
+    *reinterpret_cast<float4*>(out) = make_float4(
+        tile[tx * 4][ty], tile[tx * 4 + 1][ty], tile[tx * 4 + 2][ty], tile[tx * 4 + 3][ty]);
+  } else {
+    *reinterpret_cast<float2*>(out) = make_float2(tile[tx * 2][ty], tile[tx * 2 + 1][ty]);
+  }
+}
+
+template <int Rows, int Pad>
+static void launch_variant(float* x, float* y, int m) {
+  transpose_bank_variant<Rows, Pad><<<dim3(m / 16, m / (16 * Rows)), dim3(16, 16)>>>(x, y, m);
+}
+
+static int run_bank_case(const std::string& mode, const std::string& shape,
+                         const std::string& name) {
+  int m = 0;
+  if (shape == "512") m = 512;
+  if (shape == "2048") m = 2048;
+  if (shape == "8192") m = 8192;
+  using Launch = void (*)(float*, float*, int);
+  const struct { const char* name; Launch launch; } cases[] = {
+      {"naive", [](float* x, float* y, int n) {
+         mat_transpose<<<dim3(n / 16, n / 16), dim3(16, 16)>>>(x, y, n, n);
+       }},
+      {"padded", [](float* x, float* y, int n) {
+         mat_transpose_padded<<<dim3(n / 16, n / 64), dim3(16, 16)>>>(x, y, n, n);
+       }},
+      {"4x0", launch_variant<4, 0>}, {"4x1", launch_variant<4, 1>},
+      {"4x2", launch_variant<4, 2>}, {"4x4", launch_variant<4, 4>},
+      {"2x1", launch_variant<2, 1>},
+  };
+  if (!m) return 2;
+  const size_t count = size_t(m) * m, bytes = count * sizeof(float);
+  std::vector<float> input(count);
+  book_fill_rand(input.data(), int(count));
+  std::vector<float> output(mode == "--profile" ? 0 : count);
+  float *x, *y;
+  BOOK_CUDA_CHECK(cudaMalloc(&x, bytes));
+  BOOK_CUDA_CHECK(cudaMalloc(&y, bytes));
+  BOOK_CUDA_CHECK(cudaMemcpy(x, input.data(), bytes, cudaMemcpyHostToDevice));
+  int result = 2;
+  for (const auto& c : cases) {
+    if (name != c.name && !(mode == "--bank-bench" && name == "all")) continue;
+    result = 0;
+    auto launch = [&] {
+      c.launch(x, y, m);
+      BOOK_CUDA_CHECK(cudaGetLastError());
+    };
+    if (mode == "--profile") {
+      // Three warmups, then the isolated launch selected by ncu --launch-skip 3.
+      for (int i = 0; i < 4; ++i) launch();
+      BOOK_CUDA_CHECK(cudaDeviceSynchronize());
+      printf("profile %s M=%d: 4 launches completed\n", c.name, m);
+    } else {
+      // Poison the entire result so an incomplete write fails the exact comparison.
+      BOOK_CUDA_CHECK(cudaMemset(y, 0xff, bytes));
+      launch();
+      BOOK_CUDA_CHECK(cudaMemcpy(output.data(), y, bytes, cudaMemcpyDeviceToHost));
+      for (size_t i = 0; i < count; ++i) {
+        if (output[i] == input[(i % m) * m + i / m]) continue;
+        fprintf(stderr, "FAIL %s M=%d: mismatch at %zu\n", c.name, m, i);
+        result = 1;
+        break;
+      }
+      if (result) break;
+      const float ms = bench_ms(launch, 3, 20);
+      printf("PASS %-6s M=%d: %.4f ms %7.1f GB/s\n", c.name, m, ms, 2.0 * bytes / (ms * 1e6));
+    }
+  }
+  BOOK_CUDA_CHECK(cudaFree(x));
+  BOOK_CUDA_CHECK(cudaFree(y));
+  return result;
+}
+
 int main(int argc, char** argv) {
-  if (argc > 1 && std::string(argv[1]) == "--bench") return run_bench();
+  if (argc > 1) {
+    const std::string mode = argv[1];
+    if (argc == 2 && mode == "--bench") return run_bench();
+    if (argc == 4 && (mode == "--profile" || mode == "--bank-bench")) {
+      int rc = run_bank_case(mode, argv[2], argv[3]);
+      if (rc != 2) return rc;
+    }
+    fprintf(stderr, "Usage: %s [--bench | {--profile|--bank-bench} {512|2048|8192} "
+                    "{naive|padded|4x0|4x1|4x2|4x4|2x1|all (bench only)}]\n", argv[0]);
+    return 2;
+  }
   printf("ch07 rope/transpose test (CPU fp64 reference, tol=%.0e)\n", TOL_F32ACC);
   test_rope(128, 64);
   test_transpose(512, 512);
