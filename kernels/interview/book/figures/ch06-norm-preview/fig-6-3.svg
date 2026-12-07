@@ -1,0 +1,53 @@
+<svg viewBox="0 0 860 300" width="860" height="300" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569" />
+    </marker>
+  </defs>
+  <!-- 上部分：矩阵行映射 -->
+  <text x="20" y="25" font-size="13" font-weight="bold" fill="#0f172a">上：矩阵 N×K 映射为 grid(N)（一行一个 Block，无跨行依赖）</text>
+  <g transform="translate(20, 40)">
+    <rect x="0" y="0" width="160" height="20" fill="#f1f5f9" stroke="#94a3b8" />
+    <text x="80" y="14" font-size="11" text-anchor="middle" fill="#334155">Block 0 (Row 0)</text>
+    <rect x="0" y="24" width="160" height="20" fill="#e2e8f0" stroke="#94a3b8" />
+    <text x="80" y="38" font-size="11" text-anchor="middle" fill="#334155">Block 1 (Row 1)</text>
+    <rect x="0" y="48" width="160" height="20" fill="#cbd5e1" stroke="#94a3b8" />
+    <text x="80" y="62" font-size="11" text-anchor="middle" fill="#334155">Block 2 (Row 2)</text>
+    <text x="80" y="86" font-size="13" text-anchor="middle" fill="#64748b">⋮</text>
+    <rect x="0" y="94" width="160" height="20" fill="#94a3b8" stroke="#64748b" />
+    <text x="80" y="108" font-size="11" text-anchor="middle" fill="#ffffff">Block N-1 (Row N-1)</text>
+  </g>
+
+  <!-- 中部分：标量版放大一行 -->
+  <text x="230" y="25" font-size="13" font-weight="bold" fill="#0f172a">中：标量版 block(128)，4 个 Warp 覆盖 128 列（单事务 128B 合并访存）</text>
+  <g transform="translate(230, 45)">
+    <rect x="0" y="0" width="140" height="30" fill="#dbeafe" stroke="#3b82f6" />
+    <text x="70" y="19" font-size="11" text-anchor="middle" fill="#1e40af">Warp 0 (col 0~31)</text>
+    <rect x="145" y="0" width="140" height="30" fill="#e0e7ff" stroke="#6366f1" />
+    <text x="215" y="19" font-size="11" text-anchor="middle" fill="#3730a3">Warp 1 (col 32~63)</text>
+    <rect x="290" y="0" width="140" height="30" fill="#ede9fe" stroke="#8b5cf6" />
+    <text x="360" y="19" font-size="11" text-anchor="middle" fill="#5b21b6">Warp 2 (col 64~95)</text>
+    <rect x="435" y="0" width="140" height="30" fill="#fae8ff" stroke="#d946ef" />
+    <text x="505" y="19" font-size="11" text-anchor="middle" fill="#86198f">Warp 3 (col 96~127)</text>
+    <text x="0" y="48" font-size="11" fill="#475569">每线程负责 1 列，tid = k；相邻 32 线程读取连续 128 字节，硬件单事务 100% 合并（Coalesced）</text>
+  </g>
+
+  <!-- 下部分：vec4 向量化版本 -->
+  <text x="230" y="130" font-size="13" font-weight="bold" fill="#0f172a">下：vec4 向量化版 block(32)，单 Warp（32 线程）单指令搬 16 字节</text>
+  <g transform="translate(230, 150)">
+    <rect x="0" y="0" width="575" height="36" fill="#ecfdf5" stroke="#10b981" stroke-width="1.5" />
+    <text x="287" y="23" font-size="12" font-weight="bold" text-anchor="middle" fill="#065f46">Warp 0 (全 Block 仅需 32 线程！每线程搬 1 条 float4 = 连续 4 列)</text>
+    <g transform="translate(10, 48)">
+      <rect x="0" y="0" width="60" height="24" fill="#a7f3d0" stroke="#059669" />
+      <text x="30" y="16" font-size="10" text-anchor="middle" fill="#065f46">t0: c0~3</text>
+      <rect x="65" y="0" width="60" height="24" fill="#a7f3d0" stroke="#059669" />
+      <text x="95" y="16" font-size="10" text-anchor="middle" fill="#065f46">t1: c4~7</text>
+      <rect x="130" y="0" width="60" height="24" fill="#a7f3d0" stroke="#059669" />
+      <text x="160" y="16" font-size="10" text-anchor="middle" fill="#065f46">t2: c8~11</text>
+      <text x="210" y="16" font-size="12" fill="#64748b">⋯</text>
+      <rect x="235" y="0" width="75" height="24" fill="#a7f3d0" stroke="#059669" />
+      <text x="272" y="16" font-size="10" text-anchor="middle" fill="#065f46">t31: c124~127</text>
+    </g>
+    <text x="0" y="90" font-size="11" fill="#047857">访存指令数直降为 1/4！二级归约在编译期折叠抹平，直接退化为极速单级 Warp 蝶形规约！</text>
+  </g>
+</svg>

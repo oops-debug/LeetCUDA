@@ -24,6 +24,7 @@ cd kernels/interview/book/tests
 
 ## 实验记录
 
+- [归一化：RMSNorm 与 LayerNorm（ch06）](ch06-experiment.md) — A100 正确性、性能实测与故障注入实验。
 - [第 7 章：RoPE、矩阵转置与 Bank Conflict](ch07-experiment.md) — A100 正确性、PAD 变体对照、bank 冲突模拟与 Nsight Compute 采集命令。
 
 ## 进度
