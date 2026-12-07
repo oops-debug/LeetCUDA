@@ -24,7 +24,7 @@ export NVCC="$root/nvcc/bin/nvcc"
 export NVCC_PREPEND_FLAGS="-I$root/cudart/include -I$root/cccl/include -I$root/cublas/include -L$root/cudart/lib"
 ```
 
-远端原始日志位于 `$root/ch07-test.log` 和 `$root/ch07-bench.log`。
+远端原始日志位于 `$root/ch07-test.log` 和 `$root/ch07-bench.log`，完整输出见下方「远端命令与原始输出」。
 
 ## GPU 正确性测试
 
@@ -64,3 +64,75 @@ CPU FP64 作为参考，最大绝对误差阈值为 `1e-3`。
 | 2 | 1 | 32 × 17 | 2-way | 无冲突 |
 
 保持每线程 4 行时，转置读的相邻 `tx` 字步长为 `4 × (16 + PAD)`；模 32 后，`PAD=1/2/4` 分别为 4、8、16，padding 增大并不一定更好。改成每线程 2 行且保留 `PAD=1` 后，步长变为 `2 × 17 ≡ 2 (mod 32)`：同一 warp 内两组 `ty` 分别覆盖 16 个偶数和 16 个奇数 bank，所以转置读无冲突，但写侧仍为 2-way。变体只做了地址模拟，未编译或测量变体 kernel 的 GPU 性能。
+
+## 远端命令与原始输出
+
+以下 `$` 行为实际执行的远端 Bash 命令（多行输入用 `>` 表示）。正确性和基准输出取自原始日志，地址模拟输出取自同一脚本的现场复跑。
+
+### 正确性与三轮基准
+
+```console
+$ root=/local/liujiale/ch07-run
+$ cd "$root/src/kernels/interview/book/tests"
+$ export NVCC="$root/nvcc/bin/nvcc" CUDA_VISIBLE_DEVICES=7
+$ export NVCC_PREPEND_FLAGS="-I$root/cudart/include -I$root/cccl/include -I$root/cublas/include -L$root/cudart/lib"
+$ bash build_tests.sh --arch sm_80 --ch ch07 | tee "$root/ch07-test.log"
+== ch07_rope_transpose.cu (sm_80)
+ch07 rope/transpose test (CPU fp64 reference, tol=1e-03)
+PASS rope: max_abs_err=7.099e-06 (tol=1.0e-03)
+PASS mat_transpose: max_abs_err=0.000e+00 (tol=1.0e-03)
+PASS mat_transpose_padded: max_abs_err=0.000e+00 (tol=1.0e-03)
+ch07 ALL PASS
+ALL OK
+$ {
+>   date -Is
+>   "$NVCC" --version
+>   nvidia-smi -i 7 --query-gpu=name,driver_version,memory.used,utilization.gpu,mig.mode.current --format=csv
+>   for run in 1 2 3; do
+>     echo "=== run $run ==="
+>     .build/ch07_rope_transpose --bench
+>   done
+> } | tee "$root/ch07-bench.log"
+2026-12-07T19:57:36+08:00
+nvcc: NVIDIA (R) Cuda compiler driver
+Copyright (c) 2005-2024 NVIDIA Corporation
+Built on Thu_Mar_28_02:18:24_PDT_2024
+Cuda compilation tools, release 12.4, V12.4.131
+Build cuda_12.4.r12.4/compiler.34097967_0
+name, driver_version, memory.used [MiB], utilization.gpu [%], mig.mode.current
+NVIDIA A100-SXM4-80GB, 550.144.03, 1 MiB, 0 %, Disabled
+=== run 1 ===
+ch07 bench: square transpose, cudaEvent min-of-20, warmup 3 (fp32)
+| M      | mat_transpose (naive)      | mat_transpose_padded       | speedup  |
+| 512    |  0.0102 ms  204.8 GB/s |  0.0082 ms  256.0 GB/s |  1.25x |
+| 1024   |  0.0154 ms  546.1 GB/s |  0.0102 ms  819.2 GB/s |  1.50x |
+| 2048   |  0.0461 ms  728.2 GB/s |  0.0256 ms 1310.7 GB/s |  1.80x |
+| 8192   |  0.6328 ms  848.4 GB/s |  0.3328 ms 1613.2 GB/s |  1.90x |
+=== run 2 ===
+ch07 bench: square transpose, cudaEvent min-of-20, warmup 3 (fp32)
+| M      | mat_transpose (naive)      | mat_transpose_padded       | speedup  |
+| 512    |  0.0102 ms  204.8 GB/s |  0.0082 ms  256.0 GB/s |  1.25x |
+| 1024   |  0.0154 ms  546.1 GB/s |  0.0102 ms  819.2 GB/s |  1.50x |
+| 2048   |  0.0461 ms  728.2 GB/s |  0.0256 ms 1310.7 GB/s |  1.80x |
+| 8192   |  0.6339 ms  847.0 GB/s |  0.3287 ms 1633.3 GB/s |  1.93x |
+=== run 3 ===
+ch07 bench: square transpose, cudaEvent min-of-20, warmup 3 (fp32)
+| M      | mat_transpose (naive)      | mat_transpose_padded       | speedup  |
+| 512    |  0.0102 ms  204.8 GB/s |  0.0082 ms  256.0 GB/s |  1.25x |
+| 1024   |  0.0154 ms  546.1 GB/s |  0.0102 ms  819.2 GB/s |  1.50x |
+| 2048   |  0.0461 ms  728.2 GB/s |  0.0256 ms 1310.7 GB/s |  1.80x |
+| 8192   |  0.6328 ms  848.4 GB/s |  0.3338 ms 1608.2 GB/s |  1.90x |
+```
+
+### Bank conflict 地址模拟
+
+```console
+$ cd /local/liujiale/ch07-run/src/kernels/interview/book/tests
+$ python3 -I ch07_bank_conflicts.py
+rows/thread  PAD  tile    store degree(s)  load degree(s)
+          4    0  64x16              [2]  [16]
+          4    1  64x17              [2]  [2]
+          4    2  64x18              [2]  [4]
+          4    4  64x20              [1]  [8]
+          2    1  32x17              [2]  [1]
+```
